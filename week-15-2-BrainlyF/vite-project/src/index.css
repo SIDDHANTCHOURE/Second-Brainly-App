@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+.document-modal {
+  width: min(500px, 90vw);
+  height: 75vh;
+  max-height: 85vh;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.document-content {
+  padding: 26px;
+  font-size: 16px;
+  line-height: 1.7;
+  color: #475569;
+  overflow-y: auto;
+}
+
+.document-title {
+  margin-bottom: 20px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  .document-content {
+    padding: 18px;
+    font-size: 15px;
+  }
+}

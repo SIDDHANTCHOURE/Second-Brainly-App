@@ -1,0 +1,30 @@
+import { sizeVariants } from "./IconSizes"
+
+type AllContentProps = {
+    size: "sm" | "md" | "lg"
+}
+
+const AllContent = (Props: AllContentProps) => {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={sizeVariants[Props.size]}
+      aria-hidden="true"
+    >
+      <circle cx="17.5" cy="17.5" r="3.5" />
+      <circle cx="17.5" cy="6.5" r="3.5" />
+      <circle cx="6.5" cy="17.5" r="3.5" />
+      <circle cx="6.5" cy="6.5" r="3.5" />
+    </svg>
+  )
+}
+
+export default AllContent
