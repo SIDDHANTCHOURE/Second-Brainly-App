@@ -1,399 +1,170 @@
 # 🧠 Second Brainly
 
-\<p align="center">   \<strong>Your Personal AI-Powered Knowledge Management Platform\</strong>   \<br/>   Save it. Organize it. Search it. Ask your knowledge anything. \</p>
+**Your Personal AI-Powered Knowledge Management Platform**
 
-\<p align="center"> 
- <img src="https://img.shields.io/badge/React-61DAFB?    style=for-the-badge&logo=react&logoColor=black" />
-  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" />
-  <img src="https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white" />
-  <img src="https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" />
-  <img src="https://img.shields.io/badge/Express-000000?style=for-the-badge&logo=express&logoColor=white" />
-  <img src="https://img.shields.io/badge/MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white" />
-  <img src="https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white" /></p>
+Second Brainly helps you save, organize, share, and search your knowledge in one place. It uses AI-powered semantic search to help you find information from your saved content.
 
-<p align="center">
-  <a href="#features">Features</a> •
-  <a href="#screenshots">Screenshots</a> •
-  <a href="#application-architecture">Architecture</a> 
-  <a href="#tech-stack">Tech Stack</a> •
-  <a href="#getting-started">Getting Started</a>
-</p>
----
-<p align="center">
-  <img src="screenshots/Dashboard.png"
-       alt="Second Brainly Dashboard"
-       width="95%" />
-</p>
+## 1. Features
 
-## 📖 About
+- **Content Management:** Save YouTube videos, Twitter/X posts, links, and other content.
+- **AI Chatbot:** Ask questions about your saved knowledge.
+- **Semantic Search:** Find relevant information using AI embeddings.
+- **Authentication:** Secure signup and signin using JWT and bcrypt.
+- **Password Recovery:** Reset passwords using email OTP verification.
+- **Content Sharing:** Generate public links to share your saved content.
+- **Organization:** Organize saved content using tags and bookmarks.
 
-**Second Brainly** is a full-stack, AI-powered personal knowledge management application designed to help users save, organize, and retrieve useful information in one place.
+## 2. Tech Stack
 
-We often come across valuable information on different platforms, but finding it again later can be difficult.
+| Category | Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite, Tailwind CSS |
+| Backend | Node.js, Express.js, TypeScript |
+| Database | MongoDB, Mongoose |
+| Authentication | JWT, bcrypt |
+| Validation | Zod |
+| AI Integration | Groq API, Voyage AI |
+| Vector Search | MongoDB Atlas Vector Search |
+| Email Service | Brevo |
+| DevOps | Docker, Docker Compose |
+| Version Control | Git, GitHub |
 
-Second Brainly solves this problem by allowing users to build their own digital knowledge library.
+## 3. How the Application Works
 
-Users can save notes, links, YouTube videos, and Twitter/X posts, organize them using tags and bookmarks, and retrieve relevant information through AI-powered semantic search.
+Second Brainly uses Retrieval-Augmented Generation (RAG) to answer questions using your saved content.
 
-The integrated AI chatbot uses Retrieval-Augmented Generation (RAG) to answer questions based on the user's saved knowledge.
+1. Users save content in their personal knowledge base.
+2. Voyage AI generates embeddings from the content.
+3. Embeddings are stored in MongoDB.
+4. When users ask a question, MongoDB Atlas Vector Search retrieves relevant content.
+5. Groq uses the retrieved information to generate an answer.
 
-Instead of manually searching through multiple saved resources, users can simply ask a question and receive contextual answers.
-
-## ✨ Features
-
-### 📚 Knowledge Management
-
-- Save notes, links, YouTube videos, and Twitter/X posts.
-- Organize saved content in one place.
-- Categorize content using tags.
-- Bookmark important resources.
-- Delete saved content when no longer needed.
-
-### 🤖 AI-Powered Knowledge Retrieval
-
-- Semantic search using vector embeddings.
-- Natural language queries.
-- AI chatbot that answers questions using saved knowledge.
-- Relevant source notes displayed alongside AI responses.
-- Context-aware answers using Retrieval-Augmented Generation (RAG).
-
-### 🔐 Authentication & Security
-
-- User registration and login.
-- JWT-based authentication.
-- Protected API routes.
-- Password hashing.
-- Email-based OTP password recovery.
-- OTP expiration and resend rate limiting.
-- Secure password reset flow.
-
-### 🔗 Knowledge Sharing
-
-- Generate public sharing links.
-- Share your saved knowledge with others.
-- Access shared content through a public view.
-
-### 🎨 User Interface
-
-- Organized dashboard.
-- Content filtering by type.
-- Bookmark and tag filtering.
-- Dedicated AI chatbot interface.
-- Responsive application layout.
-
-## 🖼️ Screenshots
-
-### Dashboard
-<p align="center">
-  <img src="screenshots/Dashboard.png" width="95%" alt="Dashboard" />
-</p>
-
-### AI Chatbot
-<p align="center">
-  <img src="screenshots/AiChatbot.png" width="95%" alt="AI Chatbot" />
-</p>
-
-### Content Management
-<p align="center">
-  <img src="screenshots/AddContent.png" width="48%" alt="Add Content" />
-  <img src="screenshots/ShareLink.png" width="48%" alt="Share Dialog" />
-</p>
-
-### Public Knowledge Sharing
-<p align="center">
-  <img src="screenshots/PublicLink.png" width="95%" alt="Public Shared Brain" />
-</p>
-
-### Authentication
-<p align="center">
-  <img src="screenshots/Signin.png" width="48%" alt="Sign In" />
-  <img src="screenshots/Signup.png" width="48%" alt="Sign Up" />
-</p>
-
-### Password Recovery
-<p align="center">
-  <img src="screenshots/ForgotPassword.png" width="32%" alt="Forgot Password" />
-  <img src="screenshots/VerifyOtp.png" width="32%" alt="OTP Verification" />
-  <img src="screenshots/ResetPassword.png" width="32%" alt="Reset Password" />
-</p>
-
-## 🧠 How AI-Powered Search Works
-
-Second Brainly uses **Retrieval-Augmented Generation (RAG)** to retrieve relevant information from a user's saved content and generate contextual answers.
-
-### Workflow
-
-1. **Content Collection:** Users save notes, links, and other resources.
-2. **Text Processing:** Relevant content is extracted for embedding generation.
-3. **Embedding Generation:** Voyage AI converts text into numerical vector representations.
-4. **Vector Storage:** Embeddings are stored in MongoDB alongside the associated content.
-5. **Semantic Retrieval:** When a user asks a question, the query is converted into an embedding.
-6. **Vector Search:** MongoDB Vector Search retrieves relevant saved content.
-7. **AI Response:** Retrieved context is passed to Groq to generate a contextual answer.
-
-### RAG Architecture
-
-```mermaid
-flowchart TD
-    A[User Saves Content] --> B[Backend API]
-    B --> C[Extract Text]
-    C --> D[Voyage AI Embeddings]
-    D --> E[(MongoDB)]
-
-    F[User Asks Question] --> G[Generate Query Embedding]
-    G --> H[MongoDB Vector Search]
-    E --> H
-    H --> I[Retrieve Relevant Notes]
-    I --> J[Groq LLM]
-    J --> K[Contextual AI Answer]
-    K --> L[Frontend Chat Interface]
-```
-
-## 🏗️ Application Architecture
-
-The application follows a frontend-backend architecture with a separate database service.
-
-```mermaid
-flowchart TB
-    U[User]
-    F[React + Vite Frontend]
-    B[Express + TypeScript Backend]
-    DB[(MongoDB)]
-    V[Voyage AI]
-    G[Groq AI]
-    E[Brevo Email Service]
-
-    U <--> F
-    F <-->|REST API + JWT| B
-    B <--> DB
-    B <-->|Embeddings| V
-    B <-->|AI Responses| G
-    B -->|OTP Emails| E
-```
-
-### Main Components
-
-| Component | Responsibility                                        |
-| --------- | ----------------------------------------------------- |
-| Frontend  | User interface and application interactions           |
-| Backend   | Authentication, content management and AI integration |
-| MongoDB   | User data, saved content and embeddings               |
-| Voyage AI | Text embedding generation                             |
-| Groq      | AI-generated contextual responses                     |
-| Brevo     | Email delivery for password recovery                  |
-| Docker    | Application containerization                          |
-
-## 🛠️ Tech Stack
-
-| Category         | Technologies                    |
-| ---------------- | ------------------------------- |
-| Frontend         | React, TypeScript, Vite         |
-| Backend          | Node.js, Express.js, TypeScript |
-| Database         | MongoDB, Mongoose               |
-| Authentication   | JWT, bcrypt                     |
-| Validation       | Zod                             |
-| AI / LLM         | Groq                            |
-| Embeddings       | Voyage AI                       |
-| Vector Search    | MongoDB Atlas Vector Search     |
-| Email Service    | Brevo                           |
-| Containerization | Docker, Docker Compose          |
-| Version Control  | Git, GitHub                     |
-
-## 📁 Project Structure
+## 4. Project Structure
 
 ```text
 Second-Brainly-App/
 │
-├── week-15-1-BrainlyB/
-│   ├── src/
-│   │   ├── lib/
-│   │   ├── middleware/
-│   │   ├── models/
-│   │   ├── services/
-│   │   ├── config.ts
-│   │   ├── db.ts
-│   │   ├── index.ts
-│   │   └── utils.ts
-│   │
-│   ├── .env.example
-│   ├── Dockerfile
-│   └── package.json
+├── week-15-1-BrainlyB/          # Backend
 │
 ├── week-15-2-BrainlyF/
-│   └── vite-project/
-│       ├── public/
-│       ├── src/
-│       │   ├── Pages/
-│       │   ├── components/
-│       │   ├── lib/
-│       │   ├── App.tsx
-│       │   └── main.tsx
-│       │
-│       ├── Dockerfile
-│       └── package.json
+│   └── vite-project/            # Frontend
 │
-├── screenshots/
+├── screenshots/                 # Application screenshots
 │
 ├── docker-compose.yml
-├── .gitignore
+├── .env.example
 └── README.md
 ```
 
-## 🚀 Getting Started
-
-Follow these steps to run Second Brainly locally.
+## 5. Installation & Setup
 
 ### Prerequisites
 
-Make sure you have installed:
+- Node.js and npm
+- MongoDB
+- Groq API key
+- Voyage AI API key
+- Brevo API key
 
-- Node.js 18 or later
-- npm
-- Git
-- Docker Desktop (for containerized setup)
-- MongoDB Atlas account or a compatible MongoDB instance
-
-### 1. Clone the Repository
+### Clone the repository
 
 ```bash
 git clone https://github.com/SIDDHANTCHOURE/Second-Brainly-App.git
-```
 
-```bash
 cd Second-Brainly-App
 ```
 
-### 2. Configure Environment Variables
-
-Create your backend environment file:
+### Backend Setup
 
 ```bash
 cd week-15-1-BrainlyB
-```
 
-Copy the example environment file:
-
-```bash
-cp .env.example .env
-```
-
-Configure the required variables:
-
-```env
-MONGO_URI=your_mongodb_connection_string
-JWT_PASSWORD=your_jwt_secret
-
-GROQ_API_KEY=your_groq_api_key
-VOYAGE_API_KEY=your_voyage_api_key
-
-BREVO_API_KEY=your_brevo_api_key
-BREVO_SENDER_EMAIL=your_verified_sender_email
-```
-
-### 3. Run the Backend
-
-```bash
-cd week-15-1-BrainlyB
 npm install
+```
+
+Create a `.env` file inside the backend folder and configure the required environment variables.
+
+Start the backend:
+
+```bash
 npm run dev
 ```
 
-The backend runs on the configured API port.
-
-### 4. Run the Frontend
+### Frontend Setup
 
 Open another terminal:
 
 ```bash
 cd week-15-2-BrainlyF/vite-project
+
 npm install
+```
+
+Create a `.env` file if needed:
+
+```env
+VITE_API_URL=http://localhost:3000
+```
+
+Start the frontend:
+
+```bash
 npm run dev
 ```
 
-Open the local frontend URL printed by Vite in your terminal.
+## 6. Environment Variables
 
-## 🐳 Running with Docker
+Configure the following variables in your backend `.env` file:
 
-Second Brainly includes Dockerfiles for the frontend and backend, along with a Docker Compose configuration.
-
-Docker Compose is designed to run the application services together.
-
-From the project root:
-
-```bash
-docker compose up --build
+```env
+MONGO_URL=
+JWT_PASSWORD=
+GROQ_API_KEY=
+VOYAGE_API_KEY=
+BREVO_API_KEY=
+BREVO_SENDER_EMAIL=
 ```
 
-To stop the containers:
+For frontend configuration:
 
-```bash
-docker compose down
+```env
+VITE_API_URL=http://localhost:3000
 ```
 
-To stop containers and remove the MongoDB data volume:
+**Security:** Never commit actual API keys, passwords, or `.env` files to GitHub.
 
-```bash
-docker compose down -v
-```
+## 7. Screenshots
 
-**Warning:** The last command deletes the persisted MongoDB container data.
+### Dashboard
+![Dashboard](screenshots/Dashboard.png)
 
-Check your Docker Compose environment variable names and frontend port mapping before running this setup.
+### AI Chatbot
+![AI Chatbot](screenshots/AiChatbot.png)
 
-## 🔌 API Overview
+### Add Content
+![Add Content](screenshots/AddContent.png)
 
-The backend exposes REST API endpoints for authentication, content management, sharing, and AI-powered search.
+### Authentication
+![Signup](screenshots/Signup.png)
+![Signin](screenshots/Signin.png)
 
-| Method | Endpoint                   | Purpose                                |
-| ------ | -------------------------- | -------------------------------------- |
-| POST   | `/api/v1/signup`           | Register a user                        |
-| POST   | `/api/v1/signin`           | Authenticate a user                    |
-| POST   | `/api/v1/forgot-password`  | Request password recovery OTP          |
-| POST   | `/api/v1/verify-otp`       | Verify recovery OTP                    |
-| POST   | `/api/v1/reset-password`   | Reset account password                 |
-| GET    | `/api/v1/content`          | Retrieve saved content                 |
-| POST   | `/api/v1/content`          | Save new content                       |
-| DELETE | `/api/v1/content`          | Delete saved content                   |
-| POST   | `/api/v1/brain/share`      | Manage sharing                         |
-| GET    | `/api/v1/brain/:shareLink` | Retrieve shared content                |
-| POST   | `/api/v1/brain/search`     | AI-powered semantic search and answers |
+### Password Recovery
+![Forgot Password](screenshots/ForgotPassword.png)
+![OTP Verification](screenshots/VerifyOtp.png)
+![Reset Password](screenshots/ResetPassword.png)
 
-*Refer to the actual backend route definitions for the complete and current API contract.*
+### Content Sharing
+![Share Link](screenshots/ShareLink.png)
+![Public Brain](screenshots/PublicLink.png)
 
-## 🔒 Security Considerations
+## 8. Future Improvements
 
-- Keep sensitive credentials in environment variables.
-- Never expose backend API keys in frontend code.
-- Protect private routes using JWT authentication.
-- Validate incoming user data.
-- Hash passwords before storing them.
-- Apply expiration and rate limiting to password recovery OTPs.
-- Keep database credentials private.
+- Refine and simplify the application code.
+- Improve application performance and user experience.
+- Complete production deployment and configuration.
 
-## 🗺️ Future Improvements
-
-- [ ] Improve semantic retrieval accuracy.
-- [ ] Add additional content integrations.
-- [ ] Improve chatbot response quality.
-- [ ] Add more knowledge organization options.
-- [ ] Improve application performance.
-- [ ] Add automated testing.
-- [ ] Complete production deployment.
-
-## 🤝 Contributing
-
-Contributions, suggestions, and feedback are welcome.
-
-If you find an issue or have an idea for improvement, feel free to open an issue or submit a pull request.
-
-## 👨‍💻 Author
+## 9. Author
 
 **Siddhant Choure**
 
-Full-Stack Developer | Building practical applications and learning scalable software development.
-
-- GitHub: [@SIDDHANTCHOURE](https://github.com/SIDDHANTCHOURE)
-
----
-
-\<p align="center">   \<strong>Second Brainly 🧠\</strong>   \<br/>   Your knowledge, organized and accessible.   \<br/>\<br/>   If you find this project interesting, consider giving it a ⭐ \</p>
+[GitHub Profile](https://github.com/SIDDHANTCHOURE)
