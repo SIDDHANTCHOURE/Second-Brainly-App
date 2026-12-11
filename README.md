@@ -145,8 +145,10 @@ VITE_API_URL=http://localhost:3000
 ![Add Content](screenshots/AddContent.png)
 
 ### Authentication
-![Signup](screenshots/SignUp.png)
-![Signin](screenshots/SignIn.png)
+
+![Signup Screenshot](./screenshots/Signup.png)
+![Signin Screenshot](./screenshots/Signin.png)
+
 
 ### Password Recovery
 ![Forgot Password](screenshots/ForgotPassword.png)
