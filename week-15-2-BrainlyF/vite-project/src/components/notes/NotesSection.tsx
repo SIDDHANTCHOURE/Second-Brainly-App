@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bookmark } from "lucide-react";
 
+import { SearchBar } from "../SearchBar";
 import { ShareIcon } from "../ui/Share";
 import { Button } from "../ui/Button";
 import { PlusIcon } from "../ui/PlusIcon";
@@ -71,6 +72,9 @@ const Section2 = ({ filter }: { filter: ContentFilter }) => {
   // States
   const [notes, setNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Search state
+  const [search, setSearch] = useState("");
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
@@ -316,18 +320,33 @@ const Section2 = ({ filter }: { filter: ContentFilter }) => {
   }
 
   // 6. Filter notes
-  const visibleNotes = notes.filter((note) => {
+const visibleNotes = notes.filter((note) => {
 
-    if (filter === "all") return true;
-    if (filter === "tags") return note.tags?.length;
-    if (filter === "bookmarks") return note.isBookmarked;
-    if (filter === "twitter") return note.type === "twitter";
-    if (filter === "youtube") return note.type === "youtube";
-    if (filter === "documents") return note.type === "document";
-    if (filter === "links") return note.type === "link";
+  if (filter === "all") return true;
+  if (filter === "tags") return note.tags?.length;
+  if (filter === "bookmarks") return note.isBookmarked;
+  if (filter === "twitter") return note.type === "twitter";
+  if (filter === "youtube") return note.type === "youtube";
+  if (filter === "documents") return note.type === "document";
+  if (filter === "links") return note.type === "link";
 
-    return true;
-  });
+  return true;
+
+}).filter((note) => {
+
+  const query = search.toLowerCase().trim();
+
+  return (
+    note.title.toLowerCase().includes(query) ||
+    note.reason?.toLowerCase().includes(query) ||
+    note.type.toLowerCase().includes(query) ||
+    note.link.toLowerCase().includes(query) ||
+    note.tags?.some((tag) =>
+      tag.toLowerCase().includes(query)
+    )
+  );
+
+});
 
   // 7. Display notes
   return (
@@ -339,7 +358,13 @@ const Section2 = ({ filter }: { filter: ContentFilter }) => {
 
           <h1 className="text-2xl font-semibold">All Notes</h1>
 
-          <div className="flex gap-5">
+          <div className="flex items-center gap-5">
+
+            <SearchBar
+                search={search}
+                setSearch={setSearch}
+            />
+            
             <Button
               size="md"
               title="Share"
