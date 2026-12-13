@@ -83,7 +83,7 @@ import EyeIcon from "../components/ui/Eye";
 //         </h1>
 
 //         <p className="text-gray-500 mb-6">
-//           Sign in to access your Second Brain.
+//           Sign in to access your Second Brainly.
 //         </p>
 
 //         <input
@@ -337,7 +337,7 @@ function SignIn() {
         </h1>
 
         <p className="text-gray-500 mb-6">
-          Sign in to access your Second Brain.
+          Sign in to access your Second Brainly.
         </p>
 
 

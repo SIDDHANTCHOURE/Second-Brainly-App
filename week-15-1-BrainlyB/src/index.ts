@@ -894,12 +894,15 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
       const tagList = uniqueTags
         .map((tag) => `#${tag.replace(/^#+/, "")}`)
         .join(", ");
+      const taggedNotes = userNotes.filter(
+        (note) => Array.isArray(note.tags) && note.tags.length > 0,
+      );
 
       return res.json({
-        matches: [],
-        answer: `You have ${uniqueTags.length} ${
-          uniqueTags.length === 1 ? "tag" : "tags"
-        } in your Second Brain: ${tagList}.`,
+        matches: taggedNotes,
+        answer: `Here are your ${
+          taggedNotes.length === 1 ? "note" : "notes"
+        } with tags (${tagList}).`,
       });
     }
 
@@ -982,8 +985,8 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
 
         answer:
           typedNotes.length === 1
-            ? `Here is the saved ${typeLabel} in your Second Brain!`
-            : `Here are the ${typedNotes.length} saved ${typeLabel} in your Second Brain!`,
+            ? `Here is the saved ${typeLabel} in your Second Brainly!`
+            : `Here are the ${typedNotes.length} saved ${typeLabel} in your Second Brainly!`,
       });
     }
 
@@ -1031,7 +1034,7 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
       // Return all saved notes
       return res.json({
         matches: allNotes,
-        answer: `Here are all ${allNotes.length} notes saved in your Second Brain!`,
+        answer: `Here are all ${allNotes.length} notes saved in your Second Brainly!`,
       });
     }
 
@@ -1298,7 +1301,7 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
     if (relevantMatches.length === 0) {
       return res.json({
         matches: [],
-        answer: "I couldn't find any relevant notes in your Second Brain.",
+        answer: "I couldn't find any relevant notes in your Second Brainly.",
       });
     }
 
@@ -1378,7 +1381,8 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
 // START BACKEND SERVER
 // ==========================================
 
-app.listen(3000, () => {
-  console.log("Server is running on port 3000");
-});
+const PORT = process.env.PORT || 3000;
 
+app.listen(PORT, () => {
+  console.log(`Server is running on port ${PORT}`);
+});

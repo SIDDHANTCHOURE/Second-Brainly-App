@@ -1,23 +1,37 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import Section1 from "../components/layout/Sidebar";
-import Section2 from "../components/notes/NotesSection";
-import ProfileMenu from "../components/layout/ProfileMenu";
-import { ChatWidget } from "../components/ChatWidget";
+// import { useState } from "react";
+// import { useNavigate } from "react-router-dom";
+// import Section1 from "../components/layout/Sidebar";
+// import Section2 from "../components/notes/NotesSection";
+// import ProfileMenu from "../components/layout/ProfileMenu";
+// import { ChatWidget } from "../components/ChatWidget";
+
+
 
 // function getUserEmail(): string {
 //   const token = localStorage.getItem("token");
-//   const encodedPayload = token?.split(".")[1];
 
-//   if (!encodedPayload) {
+//   if (!token) {
 //     return "Account";
 //   }
 
 //   try {
-//     const normalizedPayload = encodedPayload.replace(/-/g, "+").replace(/_/g, "/");
-//     const payload: unknown = JSON.parse(
-//       atob(normalizedPayload.padEnd(Math.ceil(normalizedPayload.length / 4) * 4, "="))
+//     const encodedPayload = token.split(".")[1];
+
+//     if (!encodedPayload) {
+//       return "Account";
+//     }
+
+//     const normalizedPayload = encodedPayload
+//       .replace(/-/g, "+")
+//       .replace(/_/g, "/");
+
+//     const padding = "=".repeat(
+//       (4 - (normalizedPayload.length % 4)) % 4
 //     );
+
+//     const decodedPayload = atob(normalizedPayload + padding);
+
+//     const payload: unknown = JSON.parse(decodedPayload);
 
 //     if (
 //       typeof payload === "object" &&
@@ -27,27 +41,32 @@ import { ChatWidget } from "../components/ChatWidget";
 //     ) {
 //       return payload.email;
 //     }
+
+//     return "Account";
+
 //   } catch {
 //     return "Account";
 //   }
-
-//   return "Account";
 // }
 
 // function Dashboard() {
 //   const navigate = useNavigate();
+
 //   const [noteFilter, setNoteFilter] = useState<
 //     "all" | "tags" | "bookmarks" | "twitter" | "youtube" | "documents" | "links"
 //   >("all");
 
-//   const handleLogout = () => {
+//   function handleLogout() {
 //     localStorage.removeItem("token");
 //     navigate("/signin");
-//   };
+//   }
 
 //   return (
 //     <div className="relative grid h-screen w-full grid-cols-[15%_85%] overflow-hidden">
+
+//       {/* Sidebar */}
 //       <aside className="flex h-full flex-col overflow-hidden">
+
 //         <div className="min-h-0 flex-1">
 //           <Section1
 //             onAllItemsClick={() => setNoteFilter("all")}
@@ -59,17 +78,33 @@ import { ChatWidget } from "../components/ChatWidget";
 //             onBookmarksClick={() => setNoteFilter("bookmarks")}
 //           />
 //         </div>
-//         <ProfileMenu email={getUserEmail()} onLogout={handleLogout} />
+
+//         {/* User profile and logout */}
+//         <ProfileMenu
+//           email={getUserEmail()}
+//           onLogout={handleLogout}
+//         />
+
 //       </aside>
+
+//       {/* Main notes section */}
 //       <Section2 filter={noteFilter} />
 
+//       {/* AI Chatbot */}
 //       <ChatWidget />
+
 //     </div>
 //   );
 // }
 
 // export default Dashboard;
 
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import Section1 from "../components/layout/Sidebar";
+import Section2 from "../components/notes/NotesSection";
+import ProfileMenu from "../components/layout/ProfileMenu";
+import { ChatWidget } from "../components/ChatWidget";
 
 function getUserEmail(): string {
   const token = localStorage.getItem("token");
@@ -116,8 +151,10 @@ function getUserEmail(): string {
 function Dashboard() {
   const navigate = useNavigate();
 
+  // Sidebar filter state
   const [noteFilter, setNoteFilter] = useState<
-    "all" | "tags" | "bookmarks" | "twitter" | "youtube" | "documents" | "links"
+    "all" | "tags" | "bookmarks" | "twitter" |
+    "youtube" | "documents" | "links"
   >("all");
 
   function handleLogout() {

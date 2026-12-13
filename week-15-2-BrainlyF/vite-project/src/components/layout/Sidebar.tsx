@@ -57,7 +57,7 @@ const Section1 = ({
               fontWeight: 600,
             }}
           >
-            Second Brain
+            Second Brainly
           </span>
         </div>
 
