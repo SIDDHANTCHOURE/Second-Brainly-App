@@ -2,14 +2,32 @@
 import mongoose, { model, Schema } from 'mongoose';
 import { MONGO_URL } from "./config";
 
-mongoose.connect(MONGO_URL)
-    .then(() => {
+let connectionPromise: Promise<typeof mongoose> | null = null;
+
+export async function connectDB() {
+  if (mongoose.connection.readyState === 1) {
+    return;
+  }
+
+  if (!connectionPromise) {
+    connectionPromise = mongoose
+      .connect(MONGO_URL, {
+        maxPoolSize: 5,
+        serverSelectionTimeoutMS: 5000,
+      })
+      .then((connection) => {
         console.log("MongoDB connected successfully");
-    })
-    .catch((error) => {
-        console.error("MongoDB connection failed:", error);
-        process.exit(1);
-    });
+        return connection;
+      });
+  }
+
+  try {
+    await connectionPromise;
+  } catch (error) {
+    connectionPromise = null;
+    throw error;
+  }
+}
 
 const UserSchema = new Schema({
     email: {

@@ -1,3 +1,4 @@
+import { checkApiUsageLimit } from "./apiUsageLimit";
 
 type SendOtpEmailParams = {
     email: string;
@@ -8,6 +9,8 @@ export async function sendOtpEmail({
     email,
     otp
 }: SendOtpEmailParams) {
+
+    await checkApiUsageLimit("brevo");
 
     const response = await fetch(
         "https://api.brevo.com/v3/smtp/email",

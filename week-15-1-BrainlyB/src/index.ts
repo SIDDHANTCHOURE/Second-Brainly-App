@@ -1,24 +1,63 @@
+// External packages
 import express from "express";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
-import { UserModel, ContentModel, LinkModel } from "./db";
-import { JWT_PASSWORD } from "./config";
 import cors from "cors";
-const bcrypt = require("bcrypt");
-const { z } = require("zod");
+import bcrypt from "bcrypt";
+import { z } from "zod";
 import crypto from "crypto";
-import { sendOtpEmail } from "./services/email";
+import { rateLimiter } from "./middleware/rateLimiter";
+
+// Database models
+import { UserModel, ContentModel, LinkModel, connectDB } from "./db";
 import { PasswordResetModel } from "./models/PasswordResetModel";
+
+// Configuration
+import { JWT_PASSWORD } from "./config";
+import groq from "./lib/groq";
+
+// Services
+import { sendOtpEmail } from "./services/email";
 import {
   enforceOtpSendRateLimit,
   OtpSendRateLimitError,
 } from "./services/otpRateLimit";
 import { generateEmbedding } from "./services/embedding";
-import groq from "./lib/groq";
+import {
+  checkApiUsageLimit,
+  ApiUsageLimitError,
+} from "./services/apiUsageLimit";
+
+// Middleware
 import { otpRateLimiter } from "./middleware/otpRateLimiter";
 
 const app = express();
 
+const signupLimiter = rateLimiter(
+  "signup", 5, 60 * 60 * 1000, "ip"
+);
+
+const signinLimiter = rateLimiter(
+  "signin", 10, 15 * 60 * 1000, "ip"
+);
+
+const contentLimiter = rateLimiter(
+  "content", 10, 60 * 1000
+);
+
+const dailyContentLimiter = rateLimiter(
+  "content-daily", 30, 24 * 60 * 60 * 1000
+);
+
+const aiLimiter = rateLimiter(
+  "ai-search", 5, 60 * 1000
+);
+
+const dailyAiLimiter = rateLimiter(
+  "ai-daily", 30, 24 * 60 * 60 * 1000
+);
+
+// AI assistant instructions
 const BRAIN_ASSISTANT_SYSTEM_PROMPT = `You are Second Brainly, a personal knowledge assistant that helps users search, understand, and summarize their saved content.
 
 ## Core rules
@@ -46,64 +85,192 @@ const BRAIN_ASSISTANT_SYSTEM_PROMPT = `You are Second Brainly, a personal knowle
 ## Grounding
 Use the retrieved notes as the source of truth for what the user has saved. If the retrieved context is insufficient, acknowledge the limitation rather than guessing.`;
 
-app.use(cors());
-app.use(express.json());
+interface BrainNote {
+  title: string;
+  type: string;
+  tags?: string[];
+  reason?: string;
+  link?: string;
+}
 
-const authMiddleware: express.RequestHandler = (req, res, next) => {
-  // Get token from frontend
+const formatNotes = (notes: BrainNote[]): string => {
+  return notes
+    .map((note, index) => `
+      Note ${index + 1}
+      Title: ${note.title}
+      Type: ${note.type}
+      Tags: ${(note.tags || []).join(", ") || "No tags"}
+      Reason: ${note.reason || "Not provided"}
+      Link: ${note.link || "Not provided"}
+    `)
+    .join("\n");
+};
+
+const generateAIAnswer = async (
+  query: string,
+  context: string,
+  contextTitle: string = "Saved notes",
+  fallback: string = "I couldn't generate an answer."
+): Promise<string> => {
+  await checkApiUsageLimit("groq");
+
+  const limitedContext = context.slice(0, 12000);
+
+  const completion = await groq.chat.completions.create({
+    model: "openai/gpt-oss-120b",
+    max_completion_tokens: 1024,
+    messages: [
+      {
+        role: "system",
+        content: BRAIN_ASSISTANT_SYSTEM_PROMPT,
+      },
+      {
+        role: "user",
+        content: `User question: ${query}
+
+${contextTitle}:
+${limitedContext}`,
+      },
+    ],
+  });
+
+  const answer = completion.choices[0]?.message?.content;
+
+  return answer || fallback;
+};
+
+// Express middleware
+app.use(cors({
+  origin: [
+    "http://localhost:5163",
+    "http://localhost:5173",
+    "http://localhost",
+    process.env.FRONTEND_URL || ""
+  ]
+}));
+app.use(express.json());
+app.use(async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (error) {
+    console.error("MongoDB connection failed:", error);
+
+    return res.status(503).json({
+      message: "Database temporarily unavailable",
+    });
+  }
+});
+
+// Reusable password validation
+const passwordSchema = z
+ .string()
+ .min(8, "Password must contain at least 8 characters.")
+ .max(128, "Password cannot exceed 128 characters.")
+ .regex(/[a-z]/, "Password must contain a lowercase letter.")
+ .regex(/[A-Z]/, "Password must contain an uppercase letter.")
+ .regex(/[0-9]/, "Password must contain a number.")
+ .regex(/[^a-zA-Z0-9]/, "Password must contain a special character.");
+
+// Signup validation
+const signupSchema = z.object({
+ email: z
+   .string()
+   .trim()
+   .min(1, "Email is required.")
+   .email("Please enter a valid email address.")
+   .max(254, "Email is too long.")
+   .transform((email: string) => email.toLowerCase()),
+
+ password: passwordSchema,
+}).strict();
+
+const contentSchema = z.object({
+  title: z.string()
+    .trim()
+    .min(1, "Title is required")
+    .max(200),
+
+  link: z.string()
+    .trim()
+    .max(2048)
+    .url("Invalid URL")
+    .refine(
+      (link) => /^https?:\/\//i.test(link),
+      "Only HTTP and HTTPS links are allowed"
+    ),
+
+  type: z.enum([
+    "twitter",
+    "youtube",
+    "document",
+    "link",
+  ]),
+
+  reason: z.string()
+    .max(2000)
+    .optional(),
+
+  tags: z.array(
+    z.string().max(50)
+  ).max(10).optional(),
+});
+
+// ==========================================
+// AUTHENTICATION MIDDLEWARE
+// ==========================================
+
+const authMiddleware: express.RequestHandler = (
+ req,
+ res,
+ next
+) => {
   const token = req.headers.authorization?.split(" ")[1];
 
   if (!token) {
-    res.status(401).json({ message: "Please login first" });
+   res.status(401).json({
+     message: "Please login first",
+   });
     return;
   }
 
   try {
-    // Verify token
     const decoded = jwt.verify(token, JWT_PASSWORD);
 
-    // Check user ID
     if (
       typeof decoded !== "object" ||
       decoded === null ||
       typeof decoded.id !== "string"
     ) {
-      res.status(401).json({ message: "Invalid token" });
+     res.status(401).json({
+       message: "Invalid token",
+     });
       return;
     }
 
-    // Store user ID in request
-    (req as any).userId = decoded.id;
+   // Store authenticated user's ID
+    req.userId = decoded.id;
 
-    // Continue to next route
     next();
+
   } catch {
-    res.status(401).json({ message: "Invalid or expired token" });
+   res.status(401).json({
+     message: "Invalid or expired token",
+   });
   }
 };
 
-app.post("/api/v1/signup", async (req, res) => {
-  const requiredBody = z
-    .object({
-      email: z
-        .string()
-        .trim()
-        .min(1, "Email is required.")
-        .email("Please enter a valid email address.")
-        .max(254, "Email is too long.")
-        .transform((email: string) => email.toLowerCase()),
-      password: z
-        .string()
-        .min(8, "Password must contain at least 8 characters.")
-        .max(128, "Password cannot exceed 128 characters.")
-        .regex(/[a-z]/, "Password must contain a lowercase letter.")
-        .regex(/[A-Z]/, "Password must contain an uppercase letter.")
-        .regex(/[0-9]/, "Password must contain a number.")
-        .regex(/[^a-zA-Z0-9]/, "Password must contain a special character."),
-    })
-    .strict();
+// ==========================================
+// SIGNUP
+// ==========================================
 
-  const parsedData = requiredBody.safeParse(req.body);
+app.post(
+  "/api/v1/signup",
+  signupLimiter,
+  async (req, res) => {
+
+ // Validate user input
+ const parsedData = signupSchema.safeParse(req.body);
 
   if (!parsedData.success) {
     return res.status(400).json({
@@ -112,22 +279,25 @@ app.post("/api/v1/signup", async (req, res) => {
     });
   }
 
-  const { email: userEmail, password } = parsedData.data;
+  const { email, password } = parsedData.data;
 
   try {
-    // Hash password
-    const hashpassword = await bcrypt.hash(password, 10);
+    // Hash the password
+    const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Save user in database
+    // Create user
     await UserModel.create({
-      email: userEmail.toLowerCase().trim(),
-      password: hashpassword,
+      email: email,
+      password: hashedPassword,
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       message: "User created successfully",
     });
+
   } catch (error) {
+
+    // Check for duplicate email
     if (
       typeof error === "object" &&
       error !== null &&
@@ -139,22 +309,42 @@ app.post("/api/v1/signup", async (req, res) => {
       });
     }
 
-    console.error("Signup error:", error);
+    console.error("Signup failed");
 
-    res.status(500).json({
+    return res.status(500).json({
       message: "Could not create user",
     });
   }
 });
 
-app.post("/api/v1/signin", async (req, res) => {
+// ==========================================
+// SIGNIN
+// ==========================================
+
+app.post(
+  "/api/v1/signin",
+  signinLimiter,
+  async (req, res) => {
+
   const { email, password } = req.body;
+
+  // Validate input
+  if (
+    typeof email !== "string" ||
+    typeof password !== "string"
+  ) {
+    return res.status(400).json({
+      message: "Invalid credentials",
+    });
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
 
   try {
     // Find user
-    const normalizedEmail =
-      typeof email === "string" ? email.trim().toLowerCase() : "";
-    const user = await UserModel.findOne({ email: normalizedEmail });
+    const user = await UserModel.findOne({
+      email: normalizedEmail,
+    });
 
     if (!user) {
       return res.status(401).json({
@@ -162,8 +352,11 @@ app.post("/api/v1/signin", async (req, res) => {
       });
     }
 
-    // Compare passwords
-    const passwordMatch = await bcrypt.compare(password, user.password);
+    // Verify password
+    const passwordMatch = await bcrypt.compare(
+      password,
+      user.password
+    );
 
     if (!passwordMatch) {
       return res.status(401).json({
@@ -171,14 +364,24 @@ app.post("/api/v1/signin", async (req, res) => {
       });
     }
 
-    // Generate token
-    const token = jwt.sign({ id: user._id, email: user.email }, JWT_PASSWORD, {
-      expiresIn: "1h",
-    });
+    // Generate JWT token
+    const token = jwt.sign(
+      {
+        id: user._id,
+        email: user.email,
+      },
+      JWT_PASSWORD,
+      {
+        expiresIn: "1h",
+      }
+    );
 
-    res.json({ token });
+    return res.json({ token });
+
   } catch (error) {
-    res.status(500).json({
+    console.error("Signin failed");
+
+    return res.status(500).json({
       message: "Something went wrong",
     });
   }
@@ -187,17 +390,24 @@ app.post("/api/v1/signin", async (req, res) => {
 app.post("/api/v1/forgot-password", otpRateLimiter, async (req, res) => {
   const { email } = req.body;
 
-  if (
-    typeof email !== "string" ||
-    !z.string().email().safeParse(email.trim()).success
-  ) {
+  if (typeof email !== "string") {
     return res.status(400).json({
       message: "Please enter a valid email",
     });
   }
 
+  const normalizedEmail = email.trim().toLowerCase();
+  const emailValidation = z.string().email().safeParse(normalizedEmail);
+
+  if (!emailValidation.success) {
+    return res.status(400).json({
+      message: "Please enter a valid email",
+    });
+  }
+
+  const successMessage = "If the account exists, an OTP will be sent";
+
   try {
-    const normalizedEmail = email.trim().toLowerCase();
     const ipAddress = req.ip || req.socket.remoteAddress;
     if (!ipAddress) {
       throw new Error("Unable to determine client IP address.");
@@ -210,9 +420,7 @@ app.post("/api/v1/forgot-password", otpRateLimiter, async (req, res) => {
     });
 
     if (!user) {
-      return res.json({
-        message: "If the account exists, an OTP will be sent",
-      });
+      return res.json({ message: successMessage });
     }
 
     const otp = crypto.randomInt(100000, 1000000).toString();
@@ -241,15 +449,19 @@ app.post("/api/v1/forgot-password", otpRateLimiter, async (req, res) => {
       otp,
     });
 
-    return res.json({
-      message: "If the account exists, an OTP will be sent",
-    });
+    return res.json({ message: successMessage });
   } catch (error) {
     if (error instanceof OtpSendRateLimitError) {
       return res
         .status(429)
         .set("Retry-After", String(error.retryAfterSeconds))
         .json({ message: error.message });
+    }
+
+    if (error instanceof ApiUsageLimitError) {
+      return res.status(429).json({
+        message: error.message,
+      });
     }
 
     console.error("Forgot password error:", error);
@@ -263,22 +475,23 @@ app.post("/api/v1/forgot-password", otpRateLimiter, async (req, res) => {
 app.post("/api/v1/verify-reset-otp", async (req, res) => {
   const { email, otp } = req.body;
 
-  // Check input
-  if (
-    typeof email !== "string" ||
-    !z.string().email().safeParse(email.trim()).success ||
-    typeof otp !== "string" ||
-    !/^\d{6}$/.test(otp)
-  ) {
+  if (typeof email !== "string" || typeof otp !== "string") {
+    return res.status(400).json({
+      message: "Invalid email or OTP",
+    });
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const emailValidation = z.string().email().safeParse(normalizedEmail);
+  const isValidOtp = /^\d{6}$/.test(otp);
+
+  if (!emailValidation.success || !isValidOtp) {
     return res.status(400).json({
       message: "Invalid email or OTP",
     });
   }
 
   try {
-    const normalizedEmail = email.trim().toLowerCase();
-
-    // Find OTP record
     const resetRecord = await PasswordResetModel.findOne({
       email: normalizedEmail,
     });
@@ -295,8 +508,10 @@ app.post("/api/v1/verify-reset-otp", async (req, res) => {
       });
     }
 
-    // Check OTP expiry
-    if (resetRecord.otpExpiresAt.getTime() <= Date.now()) {
+    const isOtpExpired =
+      resetRecord.otpExpiresAt.getTime() <= Date.now();
+
+    if (isOtpExpired) {
       await PasswordResetModel.deleteOne({
         email: normalizedEmail,
       });
@@ -306,7 +521,6 @@ app.post("/api/v1/verify-reset-otp", async (req, res) => {
       });
     }
 
-    // Check maximum attempts
     if (resetRecord.attempts >= 5) {
       await PasswordResetModel.deleteOne({
         email: normalizedEmail,
@@ -317,7 +531,6 @@ app.post("/api/v1/verify-reset-otp", async (req, res) => {
       });
     }
 
-    // Compare entered OTP with stored hashed OTP
     const otpMatch = await bcrypt.compare(otp, resetRecord.otpHash);
 
     if (!otpMatch) {
@@ -329,25 +542,19 @@ app.post("/api/v1/verify-reset-otp", async (req, res) => {
       });
     }
 
-    // Generate secure reset token
     const resetToken = crypto.randomBytes(32).toString("hex");
 
-    // Hash reset token before saving
     const resetTokenHash = crypto
       .createHash("sha256")
       .update(resetToken)
       .digest("hex");
 
-    // Save reset token and its expiry
     const resetTokenExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
     resetRecord.resetTokenHash = resetTokenHash;
     resetRecord.resetTokenExpiresAt = resetTokenExpiresAt;
-
-    // Update overall expiry time
     resetRecord.expiresAt = resetTokenExpiresAt;
 
-    // Consume the OTP so it cannot be reused
     resetRecord.otpHash = "USED";
     resetRecord.otpExpiresAt = new Date(0);
 
@@ -369,10 +576,8 @@ app.post("/api/v1/verify-reset-otp", async (req, res) => {
 app.post("/api/v1/reset-password", async (req, res) => {
   const { email, resetToken, newPassword } = req.body;
 
-  // 1. Validate the input
   if (
     typeof email !== "string" ||
-    !z.string().email().safeParse(email.trim()).success ||
     typeof resetToken !== "string" ||
     typeof newPassword !== "string"
   ) {
@@ -381,89 +586,111 @@ app.post("/api/v1/reset-password", async (req, res) => {
     });
   }
 
-  const passwordValidation = z
+  const normalizedEmail = email.trim().toLowerCase();
+  const emailValidation = z
     .string()
-    .min(8, "Password must contain at least 8 characters.")
-    .max(128, "Password cannot exceed 128 characters.")
-    .regex(/[a-z]/, "Password must contain a lowercase letter.")
-    .regex(/[A-Z]/, "Password must contain an uppercase letter.")
-    .regex(/[0-9]/, "Password must contain a number.")
-    .regex(/[^a-zA-Z0-9]/, "Password must contain a special character.")
-    .safeParse(newPassword);
+    .email()
+    .safeParse(normalizedEmail);
+
+  if (!emailValidation.success) {
+    return res.status(400).json({
+      message: "Please enter a valid email",
+    });
+  }
+
+  const passwordValidation =
+    passwordSchema.safeParse(newPassword);
 
   if (!passwordValidation.success) {
     return res.status(400).json({
-      message: passwordValidation.error.issues[0]?.message ?? "Invalid password.",
+      message:
+        passwordValidation.error.issues[0]?.message ??
+        "Invalid password",
+    });
+  }
+
+  if (!/^[a-f0-9]{64}$/.test(resetToken)) {
+    return res.status(400).json({
+      message: "Invalid reset token",
     });
   }
 
   try {
-    const normalizedEmail = email.trim().toLowerCase();
+    const resetTokenHash = crypto
+      .createHash("sha256")
+      .update(resetToken)
+      .digest("hex");
 
-    // 2. Find the password reset record
-    const resetRecord = await PasswordResetModel.findOne({
+    const tokenFilter = {
       email: normalizedEmail,
-    });
+      resetTokenHash,
+      resetTokenExpiresAt: {
+        $gt: new Date(),
+      },
+    };
 
+    const validToken =
+      await PasswordResetModel.exists(tokenFilter);
+
+    if (!validToken) {
+      return res.status(400).json({
+        message: "Invalid or expired reset token",
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(
+      newPassword,
+      10
+    );
+
+    const session = await mongoose.startSession();
+
+    try {
+      await session.withTransaction(async () => {
+        const resetRecord =
+          await PasswordResetModel.findOneAndDelete(
+            {
+              ...tokenFilter,
+              resetTokenExpiresAt: {
+                $gt: new Date(),
+              },
+            },
+            { session }
+          );
+
+        if (!resetRecord) {
+          throw new Error("INVALID_RESET_TOKEN");
+        }
+
+        const updatedUser =
+          await UserModel.findOneAndUpdate(
+            { email: normalizedEmail },
+            { password: hashedPassword },
+            { session }
+          );
+
+        if (!updatedUser) {
+          throw new Error("USER_NOT_FOUND");
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    return res.json({
+      message: "Password reset successfully. Please sign in.",
+    });
+  } catch (error) {
     if (
-      !resetRecord ||
-      !resetRecord.resetTokenHash ||
-      !resetRecord.resetTokenExpiresAt
+      error instanceof Error &&
+      error.message === "INVALID_RESET_TOKEN"
     ) {
       return res.status(400).json({
         message: "Invalid or expired reset token",
       });
     }
 
-    // 3. Check whether the reset token has expired
-    if (resetRecord.resetTokenExpiresAt.getTime() <= Date.now()) {
-      await PasswordResetModel.deleteOne({
-        email: normalizedEmail,
-      });
-
-      return res.status(400).json({
-        message: "Reset token has expired. Please start again.",
-      });
-    }
-
-    // 4. Hash the token received from the frontend
-    const resetTokenHash = crypto
-      .createHash("sha256")
-      .update(resetToken)
-      .digest("hex");
-
-    // 5. Compare the token hashes
-    if (resetTokenHash !== resetRecord.resetTokenHash) {
-      return res.status(400).json({
-        message: "Invalid reset token",
-      });
-    }
-
-    // 6. Hash the new password
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
-
-    // 7. Update the user's password
-    const updatedUser = await UserModel.findOneAndUpdate(
-      { email: normalizedEmail },
-      { password: hashedPassword },
-    );
-
-    if (!updatedUser) {
-      return res.status(400).json({
-        message: "Unable to reset password",
-      });
-    }
-
-    // 8. Delete the reset record so the token cannot be reused
-    await PasswordResetModel.deleteOne({
-      email: normalizedEmail,
-    });
-
-    return res.json({
-      message: "Password reset successfully. Please sign in.",
-    });
-  } catch (error) {
-    console.error("Reset password error:", error);
+    console.error("Password reset failed");
 
     return res.status(500).json({
       message: "Something went wrong",
@@ -471,59 +698,81 @@ app.post("/api/v1/reset-password", async (req, res) => {
   }
 });
 
-app.post("/api/v1/content", authMiddleware, async (req, res) => {
-  const { link, title, reason, type, tags } = req.body;
-  if (!["twitter", "youtube", "document", "link"].includes(type)) {
-    res
-      .status(400)
-      .json({ message: "type must be twitter, youtube, document, or link" });
-    return;
-  }
-  if (
-    tags !== undefined &&
-    (!Array.isArray(tags) ||
-      !tags.every((tag: unknown) => typeof tag === "string"))
-  ) {
-    res.status(400).json({ message: "tags must be an array of strings" });
-    return;
-  }
-  if (reason !== undefined && typeof reason !== "string") {
-    res.status(400).json({ message: "reason must be a string" });
-    return;
-  }
+app.post(
+  "/api/v1/content",
+  authMiddleware,
+  contentLimiter,
+  dailyContentLimiter,
+  async (req, res) => {
+    const userId = req.userId;
 
-  try {
-    // 1. Combine fields for rich semantic context
-    const textToEmbed = `
-    Title: ${title}
-    Type: ${type}
-    Reason: ${reason || ""}
-    Tags: ${(tags ?? []).join(", ")}
-    Link: ${link || ""}
-`;
+    if (!userId) {
+      return res.status(401).json({
+        message: "Please login first",
+      });
+    }
 
-    // 2. Generate 1024-dimension vector embedding using Voyage-4-Large
-    const embedding = await generateEmbedding(textToEmbed, "document");
+    const parsedData = contentSchema.safeParse(req.body);
 
-    // 3. Save content to the database along with its vector embedding
-    const content = await ContentModel.create({
+    if (!parsedData.success) {
+      return res.status(400).json({
+        message:
+          parsedData.error.issues[0]?.message ??
+          "Invalid content",
+      });
+    }
+
+    const {
+      title,
       link,
       type,
-      title,
-      reason: reason?.trim() || undefined,
-      // @ts-ignore
-      userId: req.userId,
-      tags: tags ?? [],
-      embedding,
-    });
-    res
-      .status(201)
-      .json({ message: "Content saved and indexed successfully", content });
-  } catch (error) {
-    console.error("Content indexing error:", error);
-    res.status(500).json({ message: "Failed to index content with AI" });
+      reason,
+      tags = [],
+    } = parsedData.data;
+
+    try {
+      const textToEmbed = `
+        Title: ${title}
+        Type: ${type}
+        Reason: ${reason || ""}
+        Tags: ${tags.join(", ")}
+        Link: ${link}
+      `;
+
+      const embedding = await generateEmbedding(
+        textToEmbed,
+        "document"
+      );
+
+      const content = await ContentModel.create({
+        title,
+        link,
+        type,
+        reason: reason?.trim() || undefined,
+        tags,
+        userId,
+        embedding,
+      });
+
+      return res.status(201).json({
+        message: "Content saved and indexed successfully",
+        content,
+      });
+    } catch (error) {
+      if (error instanceof ApiUsageLimitError) {
+        return res.status(429).json({
+          message: error.message,
+        });
+      }
+
+      console.error("Content indexing failed:", error);
+
+      return res.status(500).json({
+        message: "Failed to index content with AI",
+      });
+    }
   }
-});
+);
 
 app.get("/api/v1/content", authMiddleware, async (req, res) => {
   // @ts-ignore
@@ -657,9 +906,12 @@ app.get("/api/v1/brain/:shareLink", async (req, res) => {
 });
 
 
-app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
-  console.log("CHAT ROUTE HIT");
-
+app.post(
+  "/api/v1/brain/search",
+  authMiddleware,
+  aiLimiter,
+  dailyAiLimiter,
+  async (req, res) => {
   try {
     // ==========================================
     // STEP 1: GET AND VALIDATE USER QUERY
@@ -667,12 +919,16 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
 
     const query = req.body.query;
 
-    console.log("User query received:", query);
-
     // Check whether the user entered a valid question
     if (!query || typeof query !== "string") {
       return res.status(400).json({
         message: "Query string is required",
+      });
+    }
+
+    if (query.trim().length === 0 || query.length > 500) {
+      return res.status(400).json({
+        message: "Question must contain between 1 and 500 characters",
       });
     }
 
@@ -725,31 +981,11 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
         })
         .join("\n");
 
-      // Ask Groq to generate an answer using bookmarked notes
-      const bookmarkCompletion = await groq.chat.completions.create({
-        model: "openai/gpt-oss-120b",
-
-        messages: [
-          {
-            role: "system",
-            content: BRAIN_ASSISTANT_SYSTEM_PROMPT,
-          },
-          {
-            role: "user",
-            content: `
-              User question: ${query}
-
-              Bookmarked notes:
-              ${bookmarkContext}
-            `,
-          },
-        ],
-      });
-
-      // Get the AI-generated answer
-      const bookmarkAnswer =
-        bookmarkCompletion.choices[0]?.message?.content ||
-        "I couldn't generate an answer.";
+      const bookmarkAnswer = await generateAIAnswer(
+        query,
+        bookmarkContext,
+        "Bookmarked notes"
+      );
 
       // Return bookmarked notes and AI answer
       return res.json({
@@ -763,46 +999,32 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
     // PATH 2: TAG SEARCH
     // ==========================================
 
-    // Check whether the question is about tags
     const isTagQuery =
       /\b(tag|tags|labels|label)\b/i.test(query);
 
     if (isTagQuery) {
-
-      // Get all notes belonging to this user
       const userNotes = await ContentModel.find({
         userId: objectUserId,
       }).sort({ createdAt: -1 });
 
-      // Store all tags here
       const tagValues: string[] = [];
 
-      // Go through every note
       for (const note of userNotes) {
-
-        // Get tags from the current note
         const tags = note.tags || [];
 
-        // Go through every tag
         for (const tag of tags) {
-
-          // Find hashtags inside the tag
           const hashtags = tag.match(/#[^\s#]+/g);
 
-          // If hashtags exist, add them
           if (hashtags && hashtags.length > 0) {
             tagValues.push(...hashtags);
           } else {
-            // Otherwise, add the original tag
             tagValues.push(tag);
           }
         }
       }
 
-      // Remove duplicate tags
-      const uniqueTags = Array.from(new Set(tagValues));
+      const uniqueTags = [...new Set(tagValues)];
 
-      // Check whether any tags exist
       if (uniqueTags.length === 0) {
         return res.json({
           matches: [],
@@ -810,108 +1032,77 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
         });
       }
 
-      // Words that should not be treated as tag names
-      const nonTagTerms = new Set([
-        "all",
-        "are",
-        "by",
-        "can",
-        "find",
-        "for",
-        "have",
-        "notes",
-        "note",
-        "saved",
-        "show",
-        "tag",
-        "tagged",
-        "tags",
-        "the",
-        "what",
-        "which",
-        "with",
-        "you",
+      const nonTagTerms = new Set<string>([
+        "all", "are", "by", "can",
+        "find", "for", "have", "notes",
+        "note", "saved", "show", "tag",
+        "tagged", "tags", "the", "what",
+        "which", "with", "you",
       ]);
 
-      // Convert the question into lowercase words
       const queryWords =
         query.toLowerCase().match(/[a-z0-9]{2,}/g) || [];
 
-      // Remove common words from the question
-      const requestedTagTerms = queryWords.filter((word) => {
-        return !nonTagTerms.has(word);
-      });
+      const requestedTagTerms = queryWords.filter(
+        (word) => !nonTagTerms.has(word)
+      );
 
-      // Check whether the user mentioned a particular tag
       if (requestedTagTerms.length > 0) {
-
-        // Store matching notes here
-        const matchingNotes = [];
-
-        // Check every saved note
-        for (const note of userNotes) {
-
-          // Convert all tags into one lowercase string
+        const matchingNotes = userNotes.filter((note) => {
           const allTags = (note.tags || [])
             .join(" ")
             .toLowerCase();
 
-          // Extract individual words from the tags
           const noteTagTerms: string[] =
             allTags.match(/[a-z0-9]{2,}/g) || [];
 
-          // Check whether any requested word matches a tag
-          const hasMatchingTag = requestedTagTerms.some((term) => {
+          return requestedTagTerms.some((term) => {
             return noteTagTerms.includes(term);
           });
+        });
 
-          // If a tag matches, save the note
-          if (hasMatchingTag) {
-            matchingNotes.push(note);
-          }
-        }
-
-        // Prepare the tag names for the answer
         const tagNames = requestedTagTerms
           .map((tag) => `#${tag}`)
           .join(", ");
 
-        // Return matching notes
+        if (matchingNotes.length === 0) {
+          return res.json({
+            matches: [],
+            answer: `No saved notes are tagged with ${tagNames}.`,
+          });
+        }
+
+        const noteLabel =
+          matchingNotes.length === 1 ? "note" : "notes";
+
         return res.json({
           matches: matchingNotes,
-
-          answer:
-            matchingNotes.length > 0
-              ? `Found ${matchingNotes.length} saved ${
-                  matchingNotes.length === 1 ? "note" : "notes"
-                } with matching tags: ${tagNames}.`
-              : `No saved notes are tagged with ${tagNames}.`,
+          answer: `Found ${matchingNotes.length} saved ${noteLabel} with matching tags: ${tagNames}.`,
         });
       }
 
-      // If no particular tag was mentioned,
-      // show all available tags
       const tagList = uniqueTags
         .map((tag) => `#${tag.replace(/^#+/, "")}`)
         .join(", ");
-      const taggedNotes = userNotes.filter(
-        (note) => Array.isArray(note.tags) && note.tags.length > 0,
-      );
+
+      const taggedNotes = userNotes.filter((note) => {
+        return Array.isArray(note.tags) &&
+          note.tags.length > 0;
+      });
+
+      const noteLabel =
+        taggedNotes.length === 1 ? "note" : "notes";
 
       return res.json({
         matches: taggedNotes,
-        answer: `Here are your ${
-          taggedNotes.length === 1 ? "note" : "notes"
-        } with tags (${tagList}).`,
+        answer: `Here are your ${noteLabel} with tags (${tagList}).`,
       });
     }
-
 
     // ==========================================
     // PATH 3: CONTENT TYPE SEARCH
     // ==========================================
 
-    // Decide which type of content the user wants
     let requestedType: string | null = null;
 
     if (/\b(link|links|website|websites|url|urls)\b/i.test(query)) {
@@ -924,69 +1115,57 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
       requestedType = "document";
     }
 
-    // Continue only if a content type was detected
     if (requestedType) {
-
-      // Find notes of the requested type
       const typedNotes = await ContentModel.find({
         userId: objectUserId,
         type: requestedType,
       }).sort({ createdAt: -1 });
 
-      // Check whether notes of this type exist
+      let singularLabel = "";
+      let pluralLabel = "";
+
+      if (requestedType === "link") {
+        singularLabel = "link";
+        pluralLabel = "links";
+      } else if (requestedType === "youtube") {
+        singularLabel = "YouTube video";
+        pluralLabel = "YouTube videos";
+      } else if (requestedType === "twitter") {
+        singularLabel = "tweet";
+        pluralLabel = "tweets";
+      } else {
+        singularLabel = "document";
+        pluralLabel = "documents";
+      }
+
       if (typedNotes.length === 0) {
-
-        // Decide which name to show in the response
-        let emptyLabel = "";
-
-        if (requestedType === "link") {
-          emptyLabel = "links";
-        } else if (requestedType === "youtube") {
-          emptyLabel = "YouTube videos";
-        } else if (requestedType === "twitter") {
-          emptyLabel = "tweets";
-        } else {
-          emptyLabel = "documents";
-        }
-
-        // Get all other saved notes
         const otherSavedNotes = await ContentModel.find({
           userId: objectUserId,
         }).sort({ createdAt: -1 });
 
+        if (otherSavedNotes.length === 0) {
+          return res.json({
+            matches: [],
+            answer: `You haven't saved any ${pluralLabel} yet, and there are no other saved items to show.`,
+          });
+        }
+
         return res.json({
           matches: otherSavedNotes,
-
-          answer:
-            otherSavedNotes.length > 0
-              ? `You haven't saved any ${emptyLabel} yet. Here are the other items you have saved.`
-              : `You haven't saved any ${emptyLabel} yet, and there are no other saved items to show.`,
+          answer: `You haven't saved any ${pluralLabel} yet. Here are the other items you have saved.`,
         });
       }
 
-      // Decide the correct singular or plural label
-      let typeLabel = "";
-
-      if (requestedType === "link") {
-        typeLabel = typedNotes.length === 1 ? "link" : "links";
-      } else if (requestedType === "youtube") {
-        typeLabel =
-          typedNotes.length === 1 ? "YouTube video" : "YouTube videos";
-      } else if (requestedType === "twitter") {
-        typeLabel = typedNotes.length === 1 ? "tweet" : "tweets";
-      } else {
-        typeLabel =
-          typedNotes.length === 1 ? "document" : "documents";
+      if (typedNotes.length === 1) {
+        return res.json({
+          matches: typedNotes,
+          answer: `Here is the saved ${singularLabel} in your Second Brainly!`,
+        });
       }
 
-      // Return the matching notes
       return res.json({
         matches: typedNotes,
-
-        answer:
-          typedNotes.length === 1
-            ? `Here is the saved ${typeLabel} in your Second Brainly!`
-            : `Here are the ${typedNotes.length} saved ${typeLabel} in your Second Brainly!`,
+        answer: `Here are the ${typedNotes.length} saved ${pluralLabel} in your Second Brainly!`,
       });
     }
 
@@ -1090,8 +1269,8 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
         });
       }
 
-      // Convert development notes into text for Groq
-      const devContext = devNotes
+      // Convert notes into text for the AI helper
+      const context = devNotes
         .map((note, index) => {
           return `
             Note ${index + 1}
@@ -1103,52 +1282,35 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
         })
         .join("\n");
 
-      // Ask Groq to generate an answer
-      const devCompletion = await groq.chat.completions.create({
-        model: "openai/gpt-oss-120b",
-
-        messages: [
-          {
-            role: "system",
-            content: BRAIN_ASSISTANT_SYSTEM_PROMPT,
-          },
-          {
-            role: "user",
-            content: `
-              User question: ${query}
-
-              Development notes:
-              ${devContext}
-            `,
-          },
-        ],
-      });
-
-      // Get the AI-generated answer
-      const devAnswer =
-        devCompletion.choices[0]?.message?.content ||
-        "Here are your development notes!";
+      const answer = await generateAIAnswer(
+        query,
+        context,
+        "Development notes",
+        "Here are your development notes!"
+      );
 
       // Return development notes and answer
       return res.json({
         matches: devNotes,
-        answer: devAnswer,
+        answer,
       });
     }
 
 
     // ==========================================
-    // PATH 6: SEMANTIC SEARCH (VECTOR SEARCH)
+    // PATH 6: SEMANTIC SEARCH
     // ==========================================
 
-    console.log("Using MongoDB Vector Search");
+    interface VectorNote extends BrainNote {
+      score: number;
+    }
 
-    // Step 1: Convert the user's question into an embedding
-    const queryEmbedding = await generateEmbedding(query, "query");
+    const queryEmbedding = await generateEmbedding(
+      query,
+      "query"
+    );
 
-    // Step 2: Search MongoDB using Vector Search
-    const matches = await ContentModel.aggregate([
-
+    const matches = await ContentModel.aggregate<VectorNote>([
       {
         $vectorSearch: {
           index: "vector_index",
@@ -1156,15 +1318,11 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
           queryVector: queryEmbedding,
           numCandidates: 50,
           limit: 5,
-
-          // Search only this user's notes
           filter: {
             userId: objectUserId,
           },
         },
       },
-
-      // Add similarity score to every result
       {
         $set: {
           score: {
@@ -1172,131 +1330,64 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
           },
         },
       },
-
-      // Do not return embedding data
       {
         $project: {
           embedding: 0,
         },
       },
-
     ]);
 
-    // Show retrieved notes in the terminal
-    console.log("Retrieved notes count:", matches.length);
-
-    console.log(
-      "Retrieved notes:",
-      matches.map((note) => ({
-        title: note.title,
-        score: note.score,
-      }))
-    );
-
-    console.log("Vector Search Results:", matches);
-
-
-    // ==========================================
-    // STEP 3: FILTER BY SIMILARITY SCORE
-    // ==========================================
-
-    // Keep notes with a score of at least 0.65
-    let relevantMatches = matches.filter((note: any) => {
+    let relevantMatches = matches.filter((note) => {
       return note.score >= 0.65;
     });
 
-    // Find notes with a stronger similarity score
-    const strongMatches = relevantMatches.filter((note: any) => {
+    const strongMatches = relevantMatches.filter((note) => {
       return note.score >= 0.72;
     });
 
-    // If strong matches exist, use only those
     if (strongMatches.length > 0) {
       relevantMatches = strongMatches;
     }
 
-
-    // ==========================================
-    // STEP 4: EXTRACT IMPORTANT QUERY WORDS
-    // ==========================================
-
-    // Common words that should be ignored
-    const nonTopicTerms = new Set([
-      "about",
-      "can",
-      "content",
-      "describe",
-      "every",
-      "find",
-      "give",
-      "list",
-      "note",
-      "notes",
-      "please",
-      "saved",
-      "search",
-      "show",
-      "summarize",
-      "summarise",
-      "summary",
-      "tell",
-      "what",
-      "which",
+    const nonTopicTerms = new Set<string>([
+      "about", "can", "content", "describe",
+      "every", "find", "give", "list",
+      "note", "notes", "please", "saved",
+      "search", "show", "summarize", "summarise",
+      "summary", "tell", "what", "which",
     ]);
 
-    // Convert question into lowercase words
     const queryWords =
-      query.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [];
+      query.toLowerCase().match(/[a-z0-9]{3,}/g) || [];
 
-    // Remove common words
-    const topicTerms = queryWords.filter((word: string) => {
+    const topicTerms = queryWords.filter((word) => {
       return !nonTopicTerms.has(word);
     });
 
-
-    // ==========================================
-    // STEP 5: MATCH QUERY WORDS WITH NOTES
-    // ==========================================
-
-    // Continue only if useful words were found
     if (topicTerms.length > 0) {
-
-      // Check every relevant note
-      relevantMatches = relevantMatches.filter((note: any) => {
-
-        // Collect title, reason and tags
+      relevantMatches = relevantMatches.filter((note) => {
         const noteDetails = [
           note.title,
           note.reason,
           ...(note.tags || []),
         ];
 
-        // Keep only string values
-        const textParts = noteDetails.filter((value: unknown) => {
-          return typeof value === "string";
-        });
+        const textParts = noteDetails.filter(
+          (value): value is string => typeof value === "string"
+        );
 
-        // Convert all note information into lowercase text
-        const noteText = textParts.join(" ").toLowerCase();
+        const noteText = textParts
+          .join(" ")
+          .toLowerCase();
 
-        // Extract words from the note
-        const noteWords: string[] = noteText.match(/[a-z0-9]{3,}/g) ?? [];
+        const noteWords: string[] =
+          noteText.match(/[a-z0-9]{3,}/g) || [];
 
-        // Check whether at least one query word matches
-        const hasMatchingWord = topicTerms.some((term: string) => {
+        return topicTerms.some((term) => {
           return noteWords.includes(term);
         });
-
-        return hasMatchingWord;
       });
     }
-
-    console.log("Relevant Notes:", relevantMatches);
-
-
-    // ==========================================
-    // STEP 6: HANDLE NO MATCHING NOTES
-    // ==========================================
 
     if (relevantMatches.length === 0) {
       return res.json({
@@ -1305,67 +1396,25 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
       });
     }
 
-
-    // ==========================================
-    // STEP 7: PREPARE NOTES FOR GROQ
-    // ==========================================
-
-    // Convert relevant notes into text
-    const context = relevantMatches
-      .map((note, index) => {
-        return `
-          Note ${index + 1}
-          Title: ${note.title}
-          Type: ${note.type}
-          Tags: ${(note.tags || []).join(", ") || "No tags"}
-          Reason: ${note.reason || "Not provided"}
-          Link: ${note.link || "Not provided"}
-        `;
-      })
-      .join("\n");
-
-
-    // ==========================================
-    // STEP 8: GENERATE AI ANSWER
-    // ==========================================
-
-    const completion = await groq.chat.completions.create({
-      model: "openai/gpt-oss-120b",
-
-      messages: [
-        {
-          role: "system",
-          content: BRAIN_ASSISTANT_SYSTEM_PROMPT,
-        },
-        {
-          role: "user",
-          content: `
-            User question: ${query}
-
-            Saved notes:
-            ${context}
-          `,
-        },
-      ],
-    });
-
-    // Get the AI-generated answer
-    const answer =
-      completion.choices[0]?.message?.content ||
-      "I couldn't generate an answer.";
-
-
-    // ==========================================
-    // STEP 9: SEND RESPONSE TO FRONTEND
-    // ==========================================
+    const context = formatNotes(relevantMatches);
+    const answer = await generateAIAnswer(
+      query,
+      context
+    );
 
     return res.json({
       matches: relevantMatches,
-      answer: answer,
+      answer,
     });
 
 
   } catch (error) {
+
+    if (error instanceof ApiUsageLimitError) {
+      return res.status(429).json({
+        message: error.message,
+      });
+    }
 
     // Handle errors
     console.error("Brain search error:", error);
@@ -1383,6 +1432,13 @@ app.post("/api/v1/brain/search", authMiddleware, async (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+connectDB()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Server is running on port ${PORT}`);
+    });
+  })
+  .catch((error) => {
+    console.error("MongoDB connection failed:", error);
+    process.exit(1);
+  });

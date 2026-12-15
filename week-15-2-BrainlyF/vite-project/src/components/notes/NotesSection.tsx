@@ -187,8 +187,11 @@ const Section2 = ({ filter }: { filter: ContentFilter }) => {
       setIsModalOpen(false);
 
     } catch (error) {
-      setError("Unable to save content");
-      console.log(error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Unable to save content"
+      );
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -554,6 +557,11 @@ const visibleNotes = notes.filter((note) => {
             >
 
             <h2 className="mb-6 text-2xl font-bold">Add content</h2>
+            {error && (
+              <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">
+                {error}
+              </p>
+            )}
 
             <label className="mb-2 block font-semibold">Type</label>
 

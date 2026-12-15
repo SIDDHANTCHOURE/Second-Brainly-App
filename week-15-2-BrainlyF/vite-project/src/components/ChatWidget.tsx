@@ -369,19 +369,19 @@ export default function SecondBrainChatbot({ onAsk }: Props) {
 
       ]);
 
-    } catch {
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "Something went wrong. Please try again.";
 
-      // Show an error message if something goes wrong
       setMessages((currentMessages) => [
-
         ...currentMessages,
-
         {
           id: idRef.current++,
           role: "bot",
-          text: "Something went wrong while searching your notes. Please try again.",
+          text: errorMessage,
         },
-
       ]);
 
     } finally {
