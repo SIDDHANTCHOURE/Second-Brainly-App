@@ -1,3 +1,4 @@
+
 # 🧠 Second Brainly
 
 <div align="center">
@@ -12,6 +13,7 @@ Save it. Organize it. Search it. Ask your knowledge anything.
 ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Vercel-black?style=for-the-badge&logo=vercel)](https://second-brainly-app-psi.vercel.app)
 
 </div>
 
@@ -33,8 +35,17 @@ The application integrates Retrieval-Augmented Generation
 
 ---
 
+## 🌐 Live Demo
+
+Second Brainly is deployed on Vercel and available online.
+
+**Live Website:** [Launch Second Brainly](https://second-brainly-app-psi.vercel.app)
+
+---
+
 ## 📑 Table of Contents
 
+- [Live Demo](#-live-demo)
 - [Features](#-features)
 - [Tech Stack](#-tech-stack)
 - [Application Architecture](#-application-architecture)
@@ -42,6 +53,7 @@ The application integrates Retrieval-Augmented Generation
 - [Project Structure](#-project-structure)
 - [Installation and Setup](#-installation-and-setup)
 - [Environment Variables](#-environment-variables)
+- [Deployment](#-deployment)
 - [Screenshots](#-screenshots)
 - [Security](#-security)
 - [Future Improvements](#-future-improvements)
@@ -107,7 +119,7 @@ The application integrates Retrieval-Augmented Generation
 | Styling | Tailwind CSS |
 | Icons | Lucide React |
 | Backend | Node.js, Express.js, TypeScript |
-| Database | MongoDB, Mongoose |
+| Database | MongoDB Atlas, Mongoose |
 | Authentication | JWT, bcrypt |
 | Input Validation | Zod |
 | AI Generation | Groq API |
@@ -115,6 +127,7 @@ The application integrates Retrieval-Augmented Generation
 | Vector Search | MongoDB Atlas Vector Search |
 | Email Service | Brevo |
 | Containerization | Docker, Docker Compose |
+| Deployment | Vercel |
 | Version Control | Git, GitHub |
 
 ---
@@ -123,10 +136,10 @@ The application integrates Retrieval-Augmented Generation
 
 ```mermaid
 flowchart TD
-    U[User] --> F[React Frontend]
-    F --> B[Express REST API]
+    U[User] --> F[React Frontend - Vercel]
+    F --> B[Express REST API - Vercel]
     B --> A[Authentication]
-    B --> D[(MongoDB)]
+    B --> D[(MongoDB Atlas)]
     B --> V[Voyage AI]
     B --> G[Groq API]
     B --> E[Brevo Email Service]
@@ -140,6 +153,9 @@ and vector embeddings.
 
 The backend handles authentication, content management,
 password recovery, content sharing, and AI-powered retrieval.
+
+Both the frontend and backend are deployed independently
+on Vercel and communicate over HTTPS.
 
 ---
 
@@ -179,13 +195,13 @@ Second-Brainly-App/
 ├── week-15-1-BrainlyB/           # Express backend
 │
 ├── week-15-2-BrainlyF/
-│   └── vite-project/           # React frontend
+│   └── vite-project/            # React frontend
 │
-├── screenshots/                # Application screenshots
+├── screenshots/                 # Application screenshots
 │
-├── docker-compose.yml          # Container configuration
-├── .env.example                # Environment template
-└── README.md                   # Project documentation
+├── docker-compose.yml           # Container configuration
+├── .env.example                 # Environment template
+└── README.md                    # Project documentation
 ```
 
 ---
@@ -254,13 +270,27 @@ For AI-powered semantic search, configure a MongoDB Atlas
 Vector Search index that matches the application's
 embedding field and dimensions.
 
+| Configuration | Value |
+|---|---|
+| Index Name | vector_index |
+| Collection | contents |
+| Embedding Field | embedding |
+| Embedding Model | voyage-4-large |
+| Dimensions | 1024 |
+
+Configure the user ID filter in the vector search index
+to support user-specific knowledge retrieval.
+
 ### 5. Docker
 
 The repository includes Docker and Docker Compose
-configuration for containerized development.
+configuration for containerized local development.
 
-Production deployment and container configuration
-are currently being refined.
+The frontend and backend are deployed on Vercel,
+while Docker provides an alternative local development setup.
+
+MongoDB Atlas is required for the application's
+Atlas Vector Search functionality.
 
 ---
 
@@ -271,15 +301,18 @@ are currently being refined.
 Create a `.env` file inside the backend directory:
 
 ```env
-MONGO_URI=
+MONGO_URL=
 JWT_PASSWORD=
 GROQ_API_KEY=
 VOYAGE_API_KEY=
 BREVO_API_KEY=
 BREVO_SENDER_EMAIL=
+FRONTEND_URL=http://localhost:5163
 ```
 
 ### Frontend
+
+Create a `.env` file inside the frontend directory:
 
 ```env
 VITE_API_URL=http://localhost:3000
@@ -287,6 +320,41 @@ VITE_API_URL=http://localhost:3000
 
 > Never commit actual API keys, passwords, database
 > credentials, or `.env` files to GitHub.
+
+---
+
+## ☁️ Deployment
+
+Second Brainly is deployed using Vercel and MongoDB Atlas.
+
+| Service | Platform |
+|---|---|
+| Frontend Hosting | Vercel |
+| Backend Hosting | Vercel |
+| Database | MongoDB Atlas |
+| Vector Search | MongoDB Atlas Vector Search |
+| AI Generation | Groq |
+| Embeddings | Voyage AI |
+| Transactional Email | Brevo |
+
+### Production URLs
+
+- **Frontend:** [Second Brainly](https://second-brainly-app-psi.vercel.app)
+- **Backend:** https://second-brainly-backend.vercel.app
+
+### Deployment Features
+
+- Independent frontend and backend deployments.
+- HTTPS-enabled communication.
+- GitHub-integrated automatic deployments.
+- Environment-based configuration.
+- Restricted database user permissions.
+- MongoDB connection reuse.
+- API rate limiting and daily usage limits.
+- Configured CORS for frontend-backend communication.
+
+The application is configured to operate within the
+available free-tier service limits for personal portfolio use.
 
 ---
 
@@ -365,8 +433,31 @@ security mechanisms:
 - Protected API endpoints.
 - Input validation using Zod.
 - Email OTP verification.
+- OTP expiration and verification attempt limits.
 - Password recovery rate limiting.
+- Signup and signin rate limiting.
+- Content creation rate limiting.
+- AI chatbot rate limiting.
+- Global daily API usage limits.
 - Environment-based secret management.
+- Database access restricted to the application database.
+- User-specific semantic search.
+- Configured CORS policies.
+- HTTPS-enabled production deployment.
+
+### External API Usage Protection
+
+To reduce API abuse and excessive resource consumption,
+the application implements global daily usage limits.
+
+| External Service | Daily Application Limit |
+|---|---|
+| Groq API | 50 requests |
+| Voyage AI | 100 requests |
+| Brevo | 20 email requests |
+
+These application-level limits help control external API
+usage and reduce the risk of exceeding free-tier allowances.
 
 ---
 
@@ -393,10 +484,13 @@ security mechanisms:
 
 ### Performance and Deployment
 
+- [x] Complete production deployment.
+- [x] Configure HTTPS.
+- [x] Configure GitHub-integrated automatic deployment.
+- [x] Implement API rate limiting.
+- [x] Implement external API usage limits.
 - [ ] Improve application performance.
-- [ ] Complete production deployment.
-- [ ] Configure HTTPS.
-- [ ] Add CI/CD workflows.
+- [ ] Add automated testing to CI/CD workflows.
 - [ ] Add application monitoring and logging.
 
 ---
