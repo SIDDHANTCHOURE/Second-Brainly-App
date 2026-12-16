@@ -86,6 +86,7 @@ const BRAIN_ASSISTANT_SYSTEM_PROMPT = `You are Second Brainly, a personal knowle
 Use the retrieved notes as the source of truth for what the user has saved. If the retrieved context is insufficient, acknowledge the limitation rather than guessing.`;
 
 interface BrainNote {
+  _id?: mongoose.Types.ObjectId | string;
   title: string;
   type: string;
   tags?: string[];
@@ -1337,57 +1338,139 @@ app.post(
       },
     ]);
 
-    let relevantMatches = matches.filter((note) => {
-      return note.score >= 0.65;
+    console.log("User question:", query);
+
+    console.log(
+      "Vector search results:",
+      matches.map((note) => ({
+        title: note.title,
+        tags: note.tags,
+        score: note.score,
+      }))
+    );
+
+    // ==========================================
+// HYBRID SEARCH: KEYWORD + SEMANTIC SEARCH
+// ==========================================
+
+// STEP 1: Remove common words from the question
+const nonTopicTerms = new Set<string>([
+  "about", "can", "content", "describe",
+  "every", "find", "give", "list",
+  "note", "notes", "please", "saved",
+  "search", "show", "summarize", "summarise",
+  "summary", "tell", "what", "which",
+  "have", "has", "had", "the", "and",
+  "for", "from", "with", "should",
+  "could", "would", "you", "your",
+  "are", "was", "were", "all",
+]);
+
+const queryWords =
+  query.toLowerCase().match(/[a-z0-9]{3,}/g) || [];
+
+const topicTerms = [...new Set(
+  queryWords.filter((word) => {
+    return !nonTopicTerms.has(word);
+  })
+)];
+
+// STEP 2: Retrieve exact keyword matches
+// independently from vector search
+
+const keywordMatches = [];
+
+if (topicTerms.length > 0) {
+  const keywordRegex = new RegExp(
+    `\\b(${topicTerms.join("|")})\\b`,
+    "i"
+  );
+
+  const notes = await ContentModel.find({
+    userId: objectUserId,
+    $or: [
+      { title: keywordRegex },
+      { tags: keywordRegex },
+      { reason: keywordRegex },
+    ],
+  })
+    .select("-embedding")
+    .sort({ createdAt: -1 })
+    .limit(5)
+    .lean();
+
+  keywordMatches.push(...notes);
+}
+
+// STEP 3: Retrieve semantic matches
+// Keep the original similarity threshold
+
+const semanticMatches = matches.filter((note) => {
+  return note.score >= 0.65;
+});
+
+// STEP 4: Combine both search results
+const combinedMatches = [
+  ...keywordMatches,
+  ...semanticMatches,
+];
+
+// STEP 5: Remove duplicate notes
+const relevantMatches = combinedMatches
+  .filter((note, index, array) => {
+    return index === array.findIndex((item) => {
+      return String(item._id) === String(note._id);
     });
+  })
+  .slice(0, 5);
 
-    const strongMatches = relevantMatches.filter((note) => {
-      return note.score >= 0.72;
-    });
+    // const strongMatches = relevantMatches.filter((note) => {
+    //   return note.score >= 0.72;
+    // });
 
-    if (strongMatches.length > 0) {
-      relevantMatches = strongMatches;
-    }
+    // if (strongMatches.length > 0) {
+    //   relevantMatches = strongMatches;
+    // }
 
-    const nonTopicTerms = new Set<string>([
-      "about", "can", "content", "describe",
-      "every", "find", "give", "list",
-      "note", "notes", "please", "saved",
-      "search", "show", "summarize", "summarise",
-      "summary", "tell", "what", "which",
-    ]);
+    // const nonTopicTerms = new Set<string>([
+    //   "about", "can", "content", "describe",
+    //   "every", "find", "give", "list",
+    //   "note", "notes", "please", "saved",
+    //   "search", "show", "summarize", "summarise",
+    //   "summary", "tell", "what", "which",
+    // ]);
 
-    const queryWords =
-      query.toLowerCase().match(/[a-z0-9]{3,}/g) || [];
+    // const queryWords =
+    //   query.toLowerCase().match(/[a-z0-9]{3,}/g) || [];
 
-    const topicTerms = queryWords.filter((word) => {
-      return !nonTopicTerms.has(word);
-    });
+    // const topicTerms = queryWords.filter((word) => {
+    //   return !nonTopicTerms.has(word);
+    // });
 
-    if (topicTerms.length > 0) {
-      relevantMatches = relevantMatches.filter((note) => {
-        const noteDetails = [
-          note.title,
-          note.reason,
-          ...(note.tags || []),
-        ];
+    // if (topicTerms.length > 0) {
+    //   relevantMatches = relevantMatches.filter((note) => {
+    //     const noteDetails = [
+    //       note.title,
+    //       note.reason,
+    //       ...(note.tags || []),
+    //     ];
 
-        const textParts = noteDetails.filter(
-          (value): value is string => typeof value === "string"
-        );
+    //     const textParts = noteDetails.filter(
+    //       (value): value is string => typeof value === "string"
+    //     );
 
-        const noteText = textParts
-          .join(" ")
-          .toLowerCase();
+    //     const noteText = textParts
+    //       .join(" ")
+    //       .toLowerCase();
 
-        const noteWords: string[] =
-          noteText.match(/[a-z0-9]{3,}/g) || [];
+    //     const noteWords: string[] =
+    //       noteText.match(/[a-z0-9]{3,}/g) || [];
 
-        return topicTerms.some((term) => {
-          return noteWords.includes(term);
-        });
-      });
-    }
+    //     return topicTerms.some((term) => {
+    //       return noteWords.includes(term);
+    //     });
+    //   });
+    // }
 
     if (relevantMatches.length === 0) {
       return res.json({
